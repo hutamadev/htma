@@ -3,15 +3,33 @@ name: Deploy
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
-
 jobs:
-  deploy:
+  gates:
+    name: Quality gates
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - run: bun install --frozen-lockfile
+
+      - name: Lint, typecheck and format
+        run: bun run ci
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: gates
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     env:
       # NEXT_PUBLIC_* is inlined into the client bundle at build time. These are the same
       # public values that already live in wrangler.jsonc, and they end up in the browser
@@ -36,9 +54,6 @@ jobs:
           bun-version: 1.4.2
 
       - run: bun install --frozen-lockfile
-
-      - name: Quality gates
-        run: bun run ci
 
       - name: Build and deploy the Worker
         env:
